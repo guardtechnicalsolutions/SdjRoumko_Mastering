@@ -1,0 +1,183 @@
+name: Build SDJROUMKO Mastering Studio v0.4.8
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-v048.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble original source
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          unzip -t /tmp/source.zip
+          mkdir project
+          unzip -q /tmp/source.zip -d project
+      - name: Apply complete startup and audio-analysis fixes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("project")
+          app=root/"app/src/main/java/com/sdjroumko/mastering"
+          main=app/"MainActivity.kt"
+          s=main.read_text()
+
+          # Keep the prior v0.4.7 fix: detach the root before handing it to AppCompat.
+          old='''        binding = ActivityMainBinding.inflate(layoutInflater)
+                  setContentView(binding.root)'''
+          new='''        binding = ActivityMainBinding.inflate(layoutInflater)
+                  (binding.root.parent as? android.view.ViewGroup)?.removeView(binding.root)
+                  setContentView(binding.root)'''
+          if old in s:
+              s=s.replace(old,new,1)
+          elif '(binding.root.parent as? android.view.ViewGroup)?.removeView(binding.root)' not in s:
+              raise SystemExit("Previous root-view safety fix missing; refusing to regress it")
+
+          # No network request or update-check task during app startup.
+          s,n=re.subn(r'^\s*checkForUpdates\(\)\s*\n','',s,flags=re.M)
+          print("Removed startup update-check call:",n)
+
+          # Compute the full audio report off the UI thread after decoding.
+          old='''                val data = WavCodec.read(contentResolver, uri)
+                          runOnUiThread {'''
+          new='''                val data = WavCodec.read(contentResolver, uri)
+                          val report = Analyzer.report(data)
+                          runOnUiThread {'''
+          if old not in s: raise SystemExit("WAV decode callback block not found")
+          s=s.replace(old,new,1)
+          if 'binding.analysis.text = Analyzer.report(data)' not in s:
+              raise SystemExit("Expected original report call not found")
+          s=s.replace('binding.analysis.text = Analyzer.report(data)','binding.analysis.text = report',1)
+
+          # Mastering report includes expensive true-peak and LUFS passes: keep it off UI.
+          old='''                    val result = MasterEngine.master(input, settings)
+                              runOnUiThread {'''
+          new='''                    val result = MasterEngine.master(input, settings)
+                              val combinedReport = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"
+                              runOnUiThread {'''
+          if old not in s: raise SystemExit("Mastering callback block not found")
+          s=s.replace(old,new,1)
+          old='binding.analysis.text = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"'
+          if old not in s: raise SystemExit("Combined report expression not found")
+          s=s.replace(old,'binding.analysis.text = combinedReport',1)
+
+          # A/B LUFS analysis and audition buffer creation must also stay off UI.
+          start=s.index('    private fun togglePreview() {')
+          end=s.index('    private fun play(',start)
+          toggle='''    private fun togglePreview() {
+                  val original = loaded ?: return
+                  val master = mastered ?: return
+                  stopPreview()
+                  val auditionIsMaster = playingMaster
+                  playingMaster = !playingMaster
+                  binding.previewButton.text = if (playingMaster) "PREVIEW MASTER / A-B" else "PREVIEW ORIGINAL / A-B"
+                  executor.execute {
+                      try {
+                          val originalLufs = Analyzer.integratedLufs(original)
+                          val masterLufs = Analyzer.integratedLufs(master)
+                          val reference = minOf(originalLufs, masterLufs)
+                          val source = if (auditionIsMaster) master else original
+                          val sourceLufs = if (auditionIsMaster) masterLufs else originalLufs
+                          val gain = if (sourceLufs > -70f && reference > -70f)
+                              Math.pow(10.0, ((reference - sourceLufs) / 20.0).toDouble()).toFloat()
+                          else 1f
+                          val audition = WavData(source.sampleRate, source.channels,
+                              FloatArray(source.samples.size) { source.samples[it] * gain })
+                          play(audition, auditionIsMaster)
+                      } catch (e: Exception) {
+                          runOnUiThread { binding.status.text = "Preview error: ${e.message}" }
+                      }
+                  }
+              }
+
+          '''
+          s=s[:start]+toggle+s[end:]
+          main.write_text(s)
+
+          # Make 4x inter-sample peak estimate practical: precompute FIR weights and
+          # evaluate only local sample extrema, rather than calling sin/cos for every sample.
+          analyzer=app/"Analyzer.kt"
+          a=analyzer.read_text()
+          pattern=r'    /\*\* Four-times inter-sample estimate;.*?    fun crestFactorDb'
+          replacement='''    /** Fast 4x inter-sample peak estimate. FIR coefficients are precomputed once;
+         * interpolation is evaluated around local extrema, not every audio sample. */
+        private val truePeakWeights: Array<FloatArray> = Array(3) { phaseIndex ->
+            val fraction = (phaseIndex + 1) * 0.25
+            val weights = FloatArray(12) { index ->
+                val tap = index - 5
+                val distance = tap.toDouble() - fraction
+                val sinc = if (abs(distance) < 1e-9) 1.0 else sin(Math.PI * distance) / (Math.PI * distance)
+                val z = distance / 6.0
+                val window = if (abs(z) >= 1.0) 0.0 else 0.42 + 0.5 * cos(Math.PI * z) + 0.08 * cos(2.0 * Math.PI * z)
+                (sinc * window).toFloat()
+            }
+            val norm = weights.sum().takeIf { abs(it) > 1e-9f } ?: 1f
+            for (i in weights.indices) weights[i] /= norm
+            weights
+        }
+
+        fun truePeakApprox(d: WavData): Float {
+            val channels = d.channels
+            val frames = d.samples.size / channels
+            if (frames == 0) return 0f
+            var samplePeak = 1e-12f
+            for (sample in d.samples) samplePeak = max(samplePeak, abs(sample))
+            var peak = samplePeak
+            for (frame in 0 until frames) {
+                for (ch in 0 until channels) {
+                    val current = abs(d.samples[frame * channels + ch])
+                    val previous = if (frame > 0) abs(d.samples[(frame - 1) * channels + ch]) else -1f
+                    val next = if (frame + 1 < frames) abs(d.samples[(frame + 1) * channels + ch]) else -1f
+                    if (current < previous || current < next) continue
+                    for (weights in truePeakWeights) {
+                        var sum = 0.0
+                        for (index in weights.indices) {
+                            val sourceFrame = frame + index - 5
+                            if (sourceFrame in 0 until frames) {
+                                sum += d.samples[sourceFrame * channels + ch] * weights[index]
+                            }
+                        }
+                        peak = max(peak, abs(sum.toFloat()))
+                    }
+                }
+            }
+            return peak.coerceAtLeast(1e-12f)
+        }
+
+        fun crestFactorDb'''
+          a,n=re.subn(pattern,replacement,a,flags=re.S,count=1)
+          if n!=1: raise SystemExit("Could not replace true-peak implementation safely")
+          analyzer.write_text(a)
+
+          gradle=root/"app/build.gradle.kts"
+          g=gradle.read_text()
+          g=re.sub(r'versionCode\s*=\s*\d+','versionCode = 40800',g)
+          g=re.sub(r'versionName\s*=\s*"[^"]+"','versionName = "0.4.8"',g)
+          gradle.write_text(g)
+          print("v0.4.8 patch complete: root-view fix retained; update network removed; analysis and A/B moved off UI; peak estimate optimized.")
+          PY
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Build APK
+        working-directory: project
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDJROUMKO-MASTERING-STUDIO-v0.4.8
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
