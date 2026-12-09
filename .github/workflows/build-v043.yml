@@ -1,0 +1,102 @@
+name: Build SDJROUMKO Mastering Studio v0.4.3 diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-v043.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble verified source
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          unzip -t /tmp/source.zip
+          mkdir project
+          unzip -q /tmp/source.zip -d project
+      - name: Add persistent crash diagnostics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("project")
+          app_dir = root / "app/src/main/java/com/sdjroumko/mastering"
+          (app_dir / "CrashRecorder.kt").write_text("""package com.sdjroumko.mastering
+
+          import android.app.Application
+          import android.util.Log
+          import java.io.File
+
+          class CrashRecorder : Application() {
+              override fun onCreate() {
+                  super.onCreate()
+                  val previous = Thread.getDefaultUncaughtExceptionHandler()
+                  Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                      try {
+                          File(filesDir, "last_crash.txt").writeText(
+                              "Thread: ${thread.name}\\n" + Log.getStackTraceString(error)
+                          )
+                      } catch (_: Throwable) { }
+                      previous?.uncaughtException(thread, error)
+                  }
+              }
+          }
+          """)
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          m = manifest.read_text().replace('<application', '<application android:name=".CrashRecorder"')
+          manifest.write_text(m)
+          main = app_dir / "MainActivity.kt"
+          s = main.read_text()
+          needle = "        super.onCreate(savedInstanceState)\n"
+          diagnostic = """        super.onCreate(savedInstanceState)
+                  val previousCrash = java.io.File(filesDir, "last_crash.txt")
+                  if (previousCrash.exists()) {
+                      val details = try { previousCrash.readText() } catch (e: Exception) { e.toString() }
+                      val report = TextView(this).apply {
+                          text = "SDJROUMKO MASTERING STUDIO — CRASH REPORT\\n\\n$details\\n\\nΚράτησε πατημένο το κείμενο για αντιγραφή και στείλε μου όλη την αναφορά."
+                          textSize = 13f
+                          setTextColor(android.graphics.Color.WHITE)
+                          setBackgroundColor(android.graphics.Color.rgb(7, 27, 50))
+                          setPadding(24, 32, 24, 32)
+                          setTextIsSelectable(true)
+                          setOnLongClickListener {
+                              val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                              clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Crash report", details))
+                              Toast.makeText(this@MainActivity, "Η αναφορά αντιγράφηκε", Toast.LENGTH_LONG).show()
+                              true
+                          }
+                      }
+                      setContentView(report)
+                      return
+                  }
+          """
+          if needle not in s:
+              raise SystemExit("Could not locate MainActivity onCreate insertion point")
+          s = s.replace(needle, diagnostic, 1)
+          main.write_text(s)
+          gradle = root / "app/build.gradle.kts"
+          g = gradle.read_text().replace('versionCode = 3', 'versionCode = 40300').replace('versionCode = 40200', 'versionCode = 40300').replace('versionName = "0.3.0"', 'versionName = "0.4.3"').replace('versionName = "0.4.2"', 'versionName = "0.4.3"')
+          gradle.write_text(g)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Build diagnostic APK
+        working-directory: project
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SDJROUMKO-MASTERING-STUDIO-v0.4.3-diagnostic
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
