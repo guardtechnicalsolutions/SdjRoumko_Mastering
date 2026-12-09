@@ -1,0 +1,32 @@
+name: Audit Android startup source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/audit-v047-source.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble exact source used by v0.4.7
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          unzip -q /tmp/source.zip -d project
+          echo "=== PROJECT FILES ==="
+          find project/app/src/main -maxdepth 8 -type f | sort
+          echo "=== MAIN ACTIVITY ==="
+          nl -ba project/app/src/main/java/com/sdjroumko/mastering/MainActivity.kt
+          echo "=== LAYOUT XML ==="
+          for f in project/app/src/main/res/layout/*.xml; do echo "=== $f ==="; nl -ba "$f"; done
+          echo "=== AUDIO ENGINE ==="
+          for f in project/app/src/main/java/com/sdjroumko/mastering/*.kt; do
+            case "$f" in *MainActivity.kt) continue;; esac
+            echo "=== $f ==="
+            nl -ba "$f"
+          done
+          echo "=== MANIFEST ==="
+          nl -ba project/app/src/main/AndroidManifest.xml
