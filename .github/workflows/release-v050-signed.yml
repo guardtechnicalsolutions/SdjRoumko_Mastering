@@ -35,16 +35,18 @@ jobs:
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Sign with permanent app key
         env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
         run: |
-          test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Missing SIGNING_KEYSTORE_BASE64 repository secret" && exit 1)
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sdjroumko-release.jks"
+          test -n "$SIGNING_BUNDLE_BASE64" || (echo "Missing SIGNING_BUNDLE_BASE64 repository secret" && exit 1)
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$SIGNING_BUNDLE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/bundle.zip"
+          unzip -q "$RUNNER_TEMP/signing/bundle.zip" -d "$RUNNER_TEMP/signing"
+          set -a
+          . "$RUNNER_TEMP/signing/credentials.env"
+          set +a
           SDK_BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/sdjroumko-release.jks" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
+          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/signing/sdjroumko-release.jks" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk"
       - name: Publish update release
         uses: softprops/action-gh-release@v2
