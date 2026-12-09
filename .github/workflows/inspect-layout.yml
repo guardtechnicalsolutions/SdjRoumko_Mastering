@@ -1,0 +1,22 @@
+name: Inspect layout XML
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-layout.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble source
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          mkdir /tmp/project
+          unzip -q /tmp/source.zip -d /tmp/project
+          find /tmp/project/app/src/main/res -type f -maxdepth 4 -print
+          echo "===== LAYOUT XML ====="
+          for f in /tmp/project/app/src/main/res/layout/*.xml; do echo "===== $f ====="; nl -ba "$f"; done
