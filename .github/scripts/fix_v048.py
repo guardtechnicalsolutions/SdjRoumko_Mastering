@@ -6,45 +6,38 @@ app = root / "app/src/main/java/com/sdjroumko/mastering"
 main = app / "MainActivity.kt"
 s = main.read_text()
 
-# Preserve the v0.4.7 fix for AppCompat receiving an already-parented root.
+# Preserve the root View fix that prevents the v0.4.6/0.4.7 parent exception.
 if '(binding.root.parent as? android.view.ViewGroup)?.removeView(binding.root)' not in s:
     anchor = '        binding = ActivityMainBinding.inflate(layoutInflater)\n        setContentView(binding.root)'
     if anchor not in s:
         raise SystemExit("Cannot locate activity root setup")
-    s = s.replace(anchor,
-        '        binding = ActivityMainBinding.inflate(layoutInflater)\n'
-        '        (binding.root.parent as? android.view.ViewGroup)?.removeView(binding.root)\n'
-        '        setContentView(binding.root)', 1)
+    s = s.replace(anchor, '        binding = ActivityMainBinding.inflate(layoutInflater)\n        (binding.root.parent as? android.view.ViewGroup)?.removeView(binding.root)\n        setContentView(binding.root)', 1)
 
-# Remove the network updater from startup. The app is designed to work offline.
-s, removed = re.subn(r'^\s*checkForUpdates\(\)\s*\n', '', s, flags=re.M)
+# Remove online update check from app startup.
+s, removed = re.subn(r'(?m)^\s*checkForUpdates\(\)\s*$', '', s)
 if removed != 1:
-    raise SystemExit(f"Expected exactly one startup update call, removed {removed}")
+    raise SystemExit(f"Expected one startup update check, removed {removed}")
 
-# Decode and analyze WAV on the worker thread, not on Android's main/UI thread.
-old = '                val data = WavCodec.read(contentResolver, uri)\n                          runOnUiThread {'
-new = '                val data = WavCodec.read(contentResolver, uri)\n                          val report = Analyzer.report(data)\n                          runOnUiThread {'
-if old not in s:
+# Move the full-file WAV report off the main thread.
+pat = r'(?m)^(\s*)val data = WavCodec\.read\(contentResolver, uri\)\s*\n(\s*)runOnUiThread \{'
+s, n = re.subn(pat, lambda m: m.group(1)+'val data = WavCodec.read(contentResolver, uri)\n'+m.group(1)+'val report = Analyzer.report(data)\n'+m.group(2)+'runOnUiThread {', s, count=1)
+if n != 1:
     raise SystemExit("WAV read callback not found")
-s = s.replace(old, new, 1)
 if 'binding.analysis.text = Analyzer.report(data)' not in s:
-    raise SystemExit("WAV report call not found")
+    raise SystemExit("WAV report assignment not found")
 s = s.replace('binding.analysis.text = Analyzer.report(data)', 'binding.analysis.text = report', 1)
 
-# Mastering reports also perform full-file true-peak and LUFS passes.
-old = '                    val result = MasterEngine.master(input, settings)\n                              runOnUiThread {'
-new = ('                    val result = MasterEngine.master(input, settings)\n'
-       '                              val combinedReport = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"\n'
-       '                              runOnUiThread {')
-if old not in s:
+# Move expensive original/master reports out of the UI callback.
+pat = r'(?m)^(\s*)val result = MasterEngine\.master\(input, settings\)\s*\n(\s*)runOnUiThread \{'
+s, n = re.subn(pat, lambda m: m.group(1)+'val result = MasterEngine.master(input, settings)\n'+m.group(1)+'val combinedReport = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"\n'+m.group(2)+'runOnUiThread {', s, count=1)
+if n != 1:
     raise SystemExit("Mastering result callback not found")
-s = s.replace(old, new, 1)
 old = 'binding.analysis.text = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"'
 if old not in s:
     raise SystemExit("Mastering report expression not found")
 s = s.replace(old, 'binding.analysis.text = combinedReport', 1)
 
-# A/B loudness measurement and buffer creation are also expensive: run off UI.
+# Move A/B loudness passes and sample-buffer allocation off UI.
 start = s.index('    private fun togglePreview() {')
 end = s.index('    private fun play(', start)
 toggle = '''    private fun togglePreview() {
@@ -77,8 +70,8 @@ toggle = '''    private fun togglePreview() {
 s = s[:start] + toggle + s[end:]
 main.write_text(s)
 
-# Replace the old per-sample sin/cos interpolation with precomputed FIR weights
-# and local-extremum evaluation. The report remains explicitly an estimate.
+# Replace costly per-sample sin/cos true-peak routine with precomputed FIR weights
+# and evaluation at local extrema. The UI label continues to call it an estimate.
 analyzer = app / "Analyzer.kt"
 a = analyzer.read_text()
 pattern = r'    /\*\* Four-times inter-sample estimate;.*?    fun crestFactorDb'
@@ -137,4 +130,4 @@ g = gradle.read_text()
 g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 40800', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.4.8"', g)
 gradle.write_text(g)
-print("All v0.4.8 source patches applied.")
+print("All audited v0.4.8 fixes applied.")
