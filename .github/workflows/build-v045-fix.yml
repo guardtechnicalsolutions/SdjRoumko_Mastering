@@ -1,0 +1,114 @@
+name: Build SDJROUMKO Mastering Studio v0.4.5
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-v045-fix.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble verified source
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          unzip -t /tmp/source.zip
+          mkdir project
+          unzip -q /tmp/source.zip -d project
+      - name: Fix startup ANR and keep view safety
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("project/app/src/main/java/com/sdjroumko/mastering/MainActivity.kt")
+          if not p.exists():
+              candidates = list(Path("project").rglob("MainActivity.kt"))
+              if len(candidates) != 1: raise SystemExit(f"MainActivity not found uniquely: {candidates}")
+              p = candidates[0]
+          s = p.read_text()
+          s = s.replace("        checkForUpdates()\\n", "")
+          old = """                val data = WavCodec.read(contentResolver, uri)
+                          runOnUiThread {
+                              loaded = data; mastered = null
+                              binding.masterButton.isEnabled = true
+                              binding.previewButton.isEnabled = false
+                              binding.exportButton.isEnabled = false
+                              binding.analysis.text = Analyzer.report(data)
+                              binding.status.text = "Loaded: ${data.sampleRate} Hz / ${data.channels} ch"
+                          }"""
+          new = """                val data = WavCodec.read(contentResolver, uri)
+                          val report = Analyzer.report(data)
+                          runOnUiThread {
+                              loaded = data; mastered = null
+                              binding.masterButton.isEnabled = true
+                              binding.previewButton.isEnabled = false
+                              binding.exportButton.isEnabled = false
+                              binding.analysis.text = report
+                              binding.status.text = "Loaded: ${data.sampleRate} Hz / ${data.channels} ch"
+                          }"""
+          if old not in s: raise SystemExit("WAV analysis block not found")
+          s = s.replace(old, new, 1)
+          old = """                    val result = MasterEngine.master(input, settings)
+                              runOnUiThread {
+                                  mastered = result
+                                  binding.analysis.text = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"
+                                  binding.status.text = "AUTO master ready — EQ + dynamics + linked peak control"
+                                  binding.masterButton.isEnabled = true
+                                  binding.previewButton.isEnabled = true
+                                  binding.exportButton.isEnabled = true
+                              }"""
+          new = """                    val result = MasterEngine.master(input, settings)
+                              val combinedReport = "ORIGINAL\\n${Analyzer.report(input)}\\n\\nMASTER\\n${Analyzer.report(result)}"
+                              runOnUiThread {
+                                  mastered = result
+                                  binding.analysis.text = combinedReport
+                                  binding.status.text = "AUTO master ready — EQ + dynamics + linked peak control"
+                                  binding.masterButton.isEnabled = true
+                                  binding.previewButton.isEnabled = true
+                                  binding.exportButton.isEnabled = true
+                              }"""
+          if old not in s: raise SystemExit("Master analysis block not found")
+          s = s.replace(old, new, 1)
+          if "import android.view.ViewGroup" not in s:
+              s = s.replace("import android.view.Gravity", "import android.view.Gravity\nimport android.view.ViewGroup")
+          old = "            refresh(); row.addView(label); row.addView(gain); row.addView(q); binding.eqContainer.addView(row)"
+          new = """            refresh()
+                      (label.parent as? ViewGroup)?.removeView(label)
+                      (gain.parent as? ViewGroup)?.removeView(gain)
+                      (q.parent as? ViewGroup)?.removeView(q)
+                      (row.parent as? ViewGroup)?.removeView(row)
+                      row.addView(label)
+                      row.addView(gain)
+                      row.addView(q)
+                      binding.eqContainer.addView(row)"""
+          if old in s: s = s.replace(old, new, 1)
+          p.write_text(s)
+          g = Path("project/app/build.gradle.kts")
+          t = g.read_text()
+          t = re.sub(r'versionCode\\s*=\\s*\\d+', 'versionCode = 40500', t)
+          t = re.sub(r'versionName\\s*=\\s*"[^"]+"', 'versionName = "0.4.5"', t)
+          g.write_text(t)
+          print("Applied v0.4.5 background analysis and no-network startup.")
+          PY
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 9.1.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Build APK
+        working-directory: project
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDJROUMKO-MASTERING-STUDIO-v0.4.5
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
