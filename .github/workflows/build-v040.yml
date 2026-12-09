@@ -1,11 +1,11 @@
-name: Build SDJROUMKO Mastering Studio v0.4.0
+name: Build SDJROUMKO Mastering Studio v0.4.1
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - '.github/source-v040.part*'
+      - '.github/patch-v041.py'
       - '.github/workflows/build-v040.yml'
 
 permissions:
@@ -17,12 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Reassemble v0.4.0 source archive
+      - name: Reassemble v0.4.0 source
         run: |
           cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/sdjroumko-v040.zip
           unzip -t /tmp/sdjroumko-v040.zip
           mkdir project
           unzip -q /tmp/sdjroumko-v040.zip -d project
+
+      - name: Apply v0.4.1 startup fix and diagnostic
+        run: python3 .github/patch-v041.py
 
       - uses: actions/setup-java@v4
         with:
@@ -33,14 +36,14 @@ jobs:
         with:
           gradle-version: '9.1.0'
 
-      - name: Build v0.4.0 debug APK
+      - name: Build v0.4.1 debug APK
         working-directory: project
         run: gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Upload v0.4.0 APK
+      - name: Upload v0.4.1 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SDJROUMKO-MASTERING-STUDIO-v0.4.0
+          name: SDJROUMKO-MASTERING-STUDIO-v0.4.1-DIAGNOSTIC
           path: project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 90
