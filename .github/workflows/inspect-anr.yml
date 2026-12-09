@@ -1,0 +1,24 @@
+name: Inspect v0.4.4 startup and audio loading
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-anr.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and inspect Kotlin sources
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          mkdir /tmp/project
+          unzip -q /tmp/source.zip -d /tmp/project
+          echo "===== MAIN ACTIVITY ====="
+          nl -ba /tmp/project/app/src/main/java/com/sdjroumko/mastering/MainActivity.kt | sed -n '1,420p'
+          echo "===== ENGINE FILES ====="
+          find /tmp/project/app/src/main/java -type f -name '*.kt' -print
+          grep -RniE 'Loading WAV|Thread\.sleep|while \(|for \(|readBytes|decode|AudioTrack|MediaPlayer|setDataSource|addView|defaultBands' /tmp/project/app/src/main/java --include='*.kt' | head -300
