@@ -25,7 +25,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           root = Path("project")
           styles = root / "app/src/main/res/values/styles.xml"
           styles.write_text("""<resources>
@@ -39,14 +38,19 @@ jobs:
           """)
           main = root / "app/src/main/java/com/sdjroumko/mastering/MainActivity.kt"
           s = main.read_text()
-          s = s.replace("        checkForUpdates()\\n", "")
-          s = re.sub(r"\\n\\s*private fun checkForUpdates\\(\\).*?(?=\\n\\s*private fun buildEqUi\\()", "", s, flags=re.S)
+          s = s.replace("        checkForUpdates()", "")
+          start = s.find("    private fun checkForUpdates()")
+          end = s.find("    private fun buildEqUi()", start)
+          if start >= 0 and end > start:
+              s = s[:start] + s[end:]
           main.write_text(s)
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
-          m = m.replace('    <uses-permission android:name="android.permission.INTERNET" />\\n', "")
-          m = m.replace('    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\\n', "")
-          m = re.sub(r"\\n\\s*<provider\\b.*?</provider>", "", m, flags=re.S)
+          m = "\n".join(line for line in m.splitlines() if "uses-permission" not in line)
+          start = m.find("        <provider")
+          end = m.find("        </provider>", start)
+          if start >= 0 and end > start:
+              m = m[:start] + m[end + len("        </provider>"):]
           manifest.write_text(m)
           paths = root / "app/src/main/res/xml/update_paths.xml"
           if paths.exists(): paths.unlink()
