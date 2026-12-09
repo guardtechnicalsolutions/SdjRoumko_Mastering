@@ -1,0 +1,26 @@
+name: Inspect startup layout crash
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-startup.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble source
+        run: |
+          cat .github/source-v040.part1 .github/source-v040.part2 .github/source-v040.part3 .github/source-v040.part4 | base64 --decode > /tmp/source.zip
+          mkdir /tmp/project
+          unzip -q /tmp/source.zip -d /tmp/project
+      - name: Print activity and layout attachment sites
+        run: |
+          find /tmp/project -name 'MainActivity.kt' -o -name '*.kt' | sort
+          grep -RniE 'addView|setContentView|removeView|parent|inflate\(' /tmp/project --include='*.kt' | head -250
+          ACTIVITY=$(find /tmp/project -name MainActivity.kt | head -1)
+          echo "===== MAIN ACTIVITY: $ACTIVITY ====="
+          nl -ba "$ACTIVITY" | sed -n '1,320p'
