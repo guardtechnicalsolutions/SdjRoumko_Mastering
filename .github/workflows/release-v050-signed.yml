@@ -35,11 +35,11 @@ jobs:
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Sign with permanent app key
         env:
-          SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
+          APPKEY: ${{ secrets.APPKEY }}
         run: |
-          test -n "$SIGNING_BUNDLE_BASE64" || (echo "Missing SIGNING_BUNDLE_BASE64 repository secret" && exit 1)
+          test -n "$APPKEY" || (echo "Missing APPKEY repository secret" && exit 1)
           mkdir -p "$RUNNER_TEMP/signing"
-          echo "$SIGNING_BUNDLE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/bundle.zip"
+          echo "$APPKEY" | base64 --decode > "$RUNNER_TEMP/signing/bundle.zip"
           unzip -q "$RUNNER_TEMP/signing/bundle.zip" -d "$RUNNER_TEMP/signing"
           set -a
           . "$RUNNER_TEMP/signing/credentials.env"
