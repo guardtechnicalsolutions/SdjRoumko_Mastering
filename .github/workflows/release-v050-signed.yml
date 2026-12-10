@@ -64,23 +64,30 @@ jobs:
           test -n "${SIGNING_KEY_ALIAS:-}" || (echo "Signing key alias is missing" && exit 1)
           test -n "${SIGNING_KEYSTORE_PASSWORD:-}" || (echo "Keystore password is missing" && exit 1)
           test -n "${SIGNING_KEY_PASSWORD:-}" || (echo "Key password is missing" && exit 1)
-          if keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+          # Detect the actual on-disk format from its magic bytes. Modern keytool
+          # can transparently read PKCS12 as JKS, which caused false JKS detection.
+          MAGIC="$(od -An -tx1 -N4 "$KEYSTORE" | tr -d ' \n')"
+          if [ "$MAGIC" = "feedfeed" ]; then
             KEYSTORE_TYPE=JKS
-          elif keytool -list -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
-            KEYSTORE_TYPE=PKCS12
+            APKSIGNER_KEY_PASSWORD="$SIGNING_KEY_PASSWORD"
           else
-            echo "Signing diagnostic: keystore format, password, or alias is invalid."
+            KEYSTORE_TYPE=PKCS12
+            # PKCS12 stores use the store password to decrypt the private key.
+            APKSIGNER_KEY_PASSWORD="$SIGNING_KEYSTORE_PASSWORD"
+          fi
+          if ! keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Signing diagnostic: detected $KEYSTORE_TYPE file, but password or alias validation failed."
             exit 1
           fi
-          echo "Signing diagnostic: detected keystore type $KEYSTORE_TYPE; keystore password and alias are valid."
-          if keytool -certreq -keystore "$KEYSTORE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -keypass "$SIGNING_KEY_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -file "$RUNNER_TEMP/signing/test.csr" >/dev/null 2>&1; then
-            echo "Signing diagnostic: private-key password is valid."
+          echo "Signing diagnostic: actual keystore format is $KEYSTORE_TYPE; store password and alias are valid."
+          if keytool -certreq -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -keypass "$APKSIGNER_KEY_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -file "$RUNNER_TEMP/signing/test.csr" >/dev/null 2>&1; then
+            echo "Signing diagnostic: private-key password for $KEYSTORE_TYPE is valid."
           else
-            echo "Signing diagnostic: private-key password is invalid."
+            echo "Signing diagnostic: private-key password validation failed for $KEYSTORE_TYPE."
             exit 1
           fi
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
+          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:APKSIGNER_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk"
       - name: Publish update release
         uses: softprops/action-gh-release@v2
