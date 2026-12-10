@@ -64,6 +64,18 @@ jobs:
           test -n "${SIGNING_KEY_ALIAS:-}" || (echo "Signing key alias is missing" && exit 1)
           test -n "${SIGNING_KEYSTORE_PASSWORD:-}" || (echo "Keystore password is missing" && exit 1)
           test -n "${SIGNING_KEY_PASSWORD:-}" || (echo "Key password is missing" && exit 1)
+          if keytool -list -keystore "$KEYSTORE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Signing diagnostic: keystore password and alias are valid."
+          else
+            echo "Signing diagnostic: keystore password or alias is invalid."
+            exit 1
+          fi
+          if keytool -certreq -keystore "$KEYSTORE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -keypass "$SIGNING_KEY_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -file "$RUNNER_TEMP/signing/test.csr" >/dev/null 2>&1; then
+            echo "Signing diagnostic: private-key password is valid."
+          else
+            echo "Signing diagnostic: private-key password is invalid."
+            exit 1
+          fi
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk"
