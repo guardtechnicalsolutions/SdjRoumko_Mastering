@@ -64,12 +64,15 @@ jobs:
           test -n "${SIGNING_KEY_ALIAS:-}" || (echo "Signing key alias is missing" && exit 1)
           test -n "${SIGNING_KEYSTORE_PASSWORD:-}" || (echo "Keystore password is missing" && exit 1)
           test -n "${SIGNING_KEY_PASSWORD:-}" || (echo "Key password is missing" && exit 1)
-          if keytool -list -keystore "$KEYSTORE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
-            echo "Signing diagnostic: keystore password and alias are valid."
+          if keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+            KEYSTORE_TYPE=JKS
+          elif keytool -list -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+            KEYSTORE_TYPE=PKCS12
           else
-            echo "Signing diagnostic: keystore password or alias is invalid."
+            echo "Signing diagnostic: keystore format, password, or alias is invalid."
             exit 1
           fi
+          echo "Signing diagnostic: detected keystore type $KEYSTORE_TYPE; keystore password and alias are valid."
           if keytool -certreq -keystore "$KEYSTORE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -keypass "$SIGNING_KEY_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -file "$RUNNER_TEMP/signing/test.csr" >/dev/null 2>&1; then
             echo "Signing diagnostic: private-key password is valid."
           else
@@ -77,7 +80,7 @@ jobs:
             exit 1
           fi
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
+          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk"
       - name: Publish update release
         uses: softprops/action-gh-release@v2
