@@ -75,6 +75,8 @@ jobs:
             # PKCS12 stores use the store password to decrypt the private key.
             APKSIGNER_KEY_PASSWORD="$SIGNING_KEYSTORE_PASSWORD"
           fi
+          # apksigner reads env: values only from exported environment variables.
+          export APKSIGNER_KEY_PASSWORD
           if ! keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
             echo "Signing diagnostic: detected $KEYSTORE_TYPE file, but password or alias validation failed."
             exit 1
