@@ -36,12 +36,12 @@ class MainActivity:ComponentActivity(){
  var mastered by remember{mutableStateOf<FloatArray?>(null)}
  var rate by remember{mutableIntStateOf(44100)}
  var channels by remember{mutableIntStateOf(2)}
- var status by remember{mutableStateOf("Import a WAV file to begin")}
+ var status by remember{mutableStateOf("Import a WAV file to begin")}\n var report by remember{mutableStateOf<AudioAnalysis?>(null)}
  var working by remember{mutableStateOf(false)}
  val picker= rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
   if(uri!=null) scope.launch { working=true;status="Reading source WAV";try{
    val w=withContext(Dispatchers.IO){WavDsp.read(ctx.contentResolver.openInputStream(uri)!!.use{it.readBytes()})}
-   samples=w.data;rate=w.rate;channels=w.channels;fileName=uri.lastPathSegment?: "WAV audio";mastered=null;status="Source loaded successfully"
+   samples=w.data;rate=w.rate;channels=w.channels;fileName=uri.lastPathSegment?: "WAV audio";mastered=null;report=null;status="Source loaded successfully"
   }catch(e:Exception){status="Import error: "+(e.message?: "unknown")};working=false }
  }
  MaterialTheme(colorScheme=darkColorScheme(primary=gold,background=navy,surface=panel)){
@@ -55,9 +55,9 @@ class MainActivity:ComponentActivity(){
     Button(onClick={picker.launch(arrayOf("audio/wav","audio/x-wav","application/octet-stream"))},enabled=!working,modifier=Modifier.fillMaxWidth()){Text("IMPORT WAV")}
    }}
    Spacer(Modifier.height(18.dp));Text("AUTO MASTER ENGINE",color=gold)
-   Text("Offline DSP • tonal cleanup • stereo-linked dynamics • peak protection",color=Color.LightGray,fontSize=12.sp)
+   Text("Adaptive tonal analysis • transient cleanup • de-essing • dynamics • stereo control • peak safety",color=Color.LightGray,fontSize=12.sp)
    Spacer(Modifier.height(10.dp))
-   Button(onClick={val input=samples?:return@Button;scope.launch{working=true;status="Analysing and mastering";try{mastered=withContext(Dispatchers.Default){WavDsp.master(input,channels,rate)};status="Mastering completed"}catch(e:Exception){status="Mastering error: "+(e.message?: "unknown")};working=false}},enabled=samples!=null&&!working,modifier=Modifier.fillMaxWidth()){Text("RUN AUTO MASTER")}
+   Button(onClick={val input=samples?:return@Button;scope.launch{working=true;status="Analysing and mastering";try{report=withContext(Dispatchers.Default){WavDsp.analyze(input,channels,rate)};mastered=withContext(Dispatchers.Default){WavDsp.master(input,channels,rate)};status="AUTO processing completed"}catch(e:Exception){status="Mastering error: "+(e.message?: "unknown")};working=false}},enabled=samples!=null&&!working,modifier=Modifier.fillMaxWidth()){Text("RUN AUTO MASTER")}
    Spacer(Modifier.height(14.dp))
    Card(colors=CardDefaults.cardColors(containerColor=panel)){Column(Modifier.padding(16.dp)){Text("OUTPUT FORMAT",color=gold);Text("24-bit PCM WAV • source sample rate • offline processing",color=Color.White,fontSize=13.sp)}}
    Spacer(Modifier.height(14.dp))
