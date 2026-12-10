@@ -80,7 +80,15 @@ jobs:
             exit 1
           fi
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
+          # PKCS12 stores do not reliably support a distinct private-key password.
+          # keytool may accept the legacy key password during CSR generation, while
+          # apksigner must unlock the PKCS12 key with the store password.
+          APKSIGNER_KEY_PASSWORD="$SIGNING_KEY_PASSWORD"
+          if [ "$KEYSTORE_TYPE" = "PKCS12" ]; then
+            APKSIGNER_KEY_PASSWORD="$SIGNING_KEYSTORE_PASSWORD"
+          fi
+          export APKSIGNER_KEY_PASSWORD
+          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:APKSIGNER_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.0.apk"
       - name: Publish update release
         uses: softprops/action-gh-release@v2
