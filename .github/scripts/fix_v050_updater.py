@@ -147,8 +147,8 @@ manifest.write_text(m)
 # Version metadata for the audio-import stability build.
 gradle=root/"app/build.gradle.kts"
 g=gradle.read_text()
-g=re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 41200', g)
-g=re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.5.2"', g)
+g=re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 41300', g)
+g=re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.5.3"', g)
 gradle.write_text(g)
 
 # Replace whole-file ByteArray WAV import with a bounded-buffer stream decoder.
@@ -319,13 +319,7 @@ helper = r'''
     }
 '''
 codec_source = codec_source[:obj_close] + helper + "\n" + codec_source[obj_close:]
-for import_line in [
-    "import android.content.ContentResolver",
-    "import android.net.Uri",
-    "import java.io.InputStream"
-]:
-    if import_line not in codec_source:
-        codec_source = import_line + "\n" + codec_source
+# The streaming helper uses fully-qualified Android types; no imports need to be injected.
 codec_path.write_text(codec_source)
 print("Replaced full-file WAV read with bounded 64 KB streaming decode.")
 
