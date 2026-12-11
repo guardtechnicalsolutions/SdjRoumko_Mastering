@@ -138,12 +138,16 @@ for permission in ["android.permission.INTERNET","android.permission.REQUEST_INS
         m=m.replace("<manifest", "<manifest",1)
         pos=m.find(">",m.find("<manifest"))
         m=m[:pos+1]+"\n    <uses-permission android:name=\""+permission+"\" />"+m[pos+1:]
+# Give Android's audio-processing workload a larger managed heap. This is
+# important because PCM decoding and mastering temporarily hold several audio buffers.
+if 'android:largeHeap=' not in m:
+    m=m.replace('<application', '<application android:largeHeap="true"', 1)
 manifest.write_text(m)
 
-# Version metadata for the first updater-enabled build.
+# Version metadata for the audio-import stability build.
 gradle=root/"app/build.gradle.kts"
 g=gradle.read_text()
-g=re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 41000', g)
-g=re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.5.0"', g)
+g=re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 41100', g)
+g=re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.5.1"', g)
 gradle.write_text(g)
-print("Added in-app release checker, APK download and Android package-installer handoff.")
+print("Added in-app updater and increased Android heap allowance for WAV decoding/mastering.")
