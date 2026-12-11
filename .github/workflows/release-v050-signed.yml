@@ -90,12 +90,12 @@ jobs:
             exit 1
           fi
           "$SDK_BUILD_TOOLS/zipalign" -f -p 4 project/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:APKSIGNER_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.1.apk" "$RUNNER_TEMP/app-aligned.apk"
-          "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.1.apk"
+          "$SDK_BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type "$KEYSTORE_TYPE" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:APKSIGNER_KEY_PASSWORD --out "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.2.apk" "$RUNNER_TEMP/app-aligned.apk"
+          "$SDK_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/SDJROUMKO-MASTERING-STUDIO-v0.5.2.apk"
       - name: Publish update release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.1
-          name: SDJROUMKO Mastering Studio v0.5.1
+          tag_name: v0.5.2
+          name: SDJROUMKO Mastering Studio v0.5.2
           generate_release_notes: true
-          files: ${{ runner.temp }}/SDJROUMKO-MASTERING-STUDIO-v0.5.1.apk
+          files: ${{ runner.temp }}/SDJROUMKO-MASTERING-STUDIO-v0.5.2.apk
